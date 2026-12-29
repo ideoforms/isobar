@@ -147,6 +147,54 @@ class Pattern:
     def __iter__(self):
         return self
 
+    def every(self, n: int, action: str | Callable | None = None):
+        """Run an action before the next value after each block of n calls.
+
+        Pass a callback with no arguments or the name of a pattern method,
+        e.g. PSeries(1, 1).every(4, "reset"). Call every(0) to disable.
+        Registering a new action restarts the count and returns this pattern.
+        """
+        if isinstance(action, str):
+            action = getattr(self, action)
+
+        # PDict routes ordinary attribute writes into the generated event.
+        # Keep scheduling state on the instance, outside its output.
+        state = vars(self)
+        state["every_action"] = action if n > 0 else None
+        state["every_count"] = n
+        state["every_index"] = 0
+
+        if state["every_action"] is not None:
+            self._install_next_hook()
+        return self
+
+    @classmethod
+    def _install_next_hook(cls):
+        # Special methods are looked up on the class. Install once per
+        # concrete class, sharing one hook between poll() and every().
+        if "__next_orig__" in vars(cls):
+            return
+        original = cls.__next__
+
+        def next_with_hooks(pattern):
+            # A subclass calling super().__next__ must not tick twice.
+            if type(pattern) is not cls:
+                return original(pattern)
+            state = vars(pattern)
+            callback = state.get("every_action")
+            if callback is not None:
+                if state["every_index"] == state["every_count"]:
+                    callback()
+                    state["every_index"] = 0
+                state["every_index"] += 1
+            value = original(pattern)
+            if state.get("_poll"):
+                print("%s: %s" % (cls.__name__, value))
+            return value
+
+        cls.__next_orig__ = original
+        cls.__next__ = next_with_hooks
+
     def poll(self, on: bool = True) -> object:
         """
         If set, causes the Pattern object to output its value to stdout each time
@@ -165,17 +213,8 @@ class Pattern:
         Returns:
             The Pattern.
         """
-        if not hasattr(self.__class__, "__next_orig__"):
-            self.__class__.__next_orig__ = self.__class__.__next__
-
-        def _get_and_print_next(self):
-            value = self.__next_orig__()
-            if hasattr(self, "_poll") and self._poll:
-                print("%s: %s" % (self.__class__.__name__, value))
-            return value
-
-        self.__class__.__next__ = _get_and_print_next
-        self._poll = on
+        self._install_next_hook()
+        vars(self)["_poll"] = on
         return self
 
     def nextn(self, count: int) -> list:

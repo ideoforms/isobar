@@ -563,22 +563,6 @@ class PRandomImpulseSequence(PStochasticPattern):
         self.values = [int(self.rng.uniform(0, 1) < probability) for _ in range(self.current_length)]
         self.pos = 0
 
-    def every(self, n: int, action: str = None):
-        if action == "explore":
-            self.every_action = lambda: self.explore()
-        elif action == "reset":
-            self.every_action = lambda: self.reset()
-        elif action == "generate":
-            self.every_action = lambda: self.generate()
-        else:
-            self.every_action = action
-        self.every_count = n
-        self.every_index = 0
-
-        # return self so this can be used in scheduling:
-        # "active": PRandomImpulseSequence(0.3, 8).every(8, "explore"),
-        return self
-
     def explore(self):
         # TODO: Merge function with PExplorer
         P_SWITCH = 0
@@ -600,12 +584,6 @@ class PRandomImpulseSequence(PStochasticPattern):
                 self.values = self.values[1:] + [self.values[0]]
 
     def __next__(self):
-        if self.every_action:
-            if self.every_index == self.every_count:
-                self.every_action()
-                self.every_index = 0
-            self.every_index += 1
-
         if self.pos >= len(self.values):
             self.pos = 0
             self.current_length = Pattern.value(self.length)
